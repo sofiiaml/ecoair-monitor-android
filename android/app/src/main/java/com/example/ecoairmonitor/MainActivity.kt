@@ -39,6 +39,7 @@ fun EcoAirScreen(
     viewModel: AirViewModel = viewModel()
 ) {
     val state = viewModel.uiState
+    val history = viewModel.sessionHistory
 
     Column(
         modifier = modifier
@@ -91,11 +92,7 @@ fun EcoAirScreen(
             }
             is AirUiState.Success -> {
                 val res = state.result
-                val badgeColor = when (res.riskLevel) {
-                    "Safe" -> Color(0xFF2E7D32)
-                    "Moderate" -> Color(0xFFEF6C00)
-                    else -> Color(0xFFC62828)
-                }
+                val badgeColor = riskColor(res.riskLevel)
                 Card(
                     modifier = Modifier.fillMaxWidth(),
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
@@ -104,12 +101,24 @@ fun EcoAirScreen(
                         modifier = Modifier.padding(16.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Text(
-                            text = "Рівень ризику: ${res.riskLevel}",
-                            style = MaterialTheme.typography.titleLarge,
-                            fontWeight = FontWeight.Bold,
-                            color = badgeColor
-                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "Рівень ризику: ${res.riskLevel}",
+                                style = MaterialTheme.typography.titleLarge,
+                                fontWeight = FontWeight.Bold,
+                                color = badgeColor
+                            )
+                            Text(
+                                text = "AQI: ${res.aqiScore} / 500",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = badgeColor
+                            )
+                        }
                         Text("Аномалія сенсорів: ${if (res.isAnomaly) "Так (виявлено відхилення)" else "Ні"}")
                         Text("Впевненість AI: ${(res.confidence * 100).toInt()}% • Час: ${res.processingTimeMs} мс")
                         HorizontalDivider()
@@ -137,6 +146,75 @@ fun EcoAirScreen(
                 }
             }
         }
+
+        if (history.isNotEmpty()) {
+            Spacer(modifier = Modifier.height(4.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "Історія перевірок за сесію (${history.size})",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold
+                )
+                TextButton(onClick = { viewModel.clearHistory() }) {
+                    Text("Очистити")
+                }
+            }
+
+            history.forEach { item ->
+                HistoryItemCard(item = item)
+            }
+        }
+    }
+}
+
+@Composable
+private fun HistoryItemCard(item: AirHistoryItem) {
+    val itemColor = riskColor(item.riskLevel)
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+    ) {
+        Column(
+            modifier = Modifier.padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "${item.timestamp} • ${item.riskLevel}",
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = itemColor
+                )
+                Text(
+                    text = "AQI: ${item.aqiScore}",
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = itemColor
+                )
+            }
+            Text(
+                text = "PM2.5: ${item.pm25} | PM10: ${item.pm10} | CO₂: ${item.co2.toInt()} ppm" +
+                        if (item.isAnomaly) " • Аномалія!" else "",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
+}
+
+private fun riskColor(riskLevel: String): Color {
+    return when (riskLevel) {
+        "Safe" -> Color(0xFF2E7D32)
+        "Moderate" -> Color(0xFFEF6C00)
+        else -> Color(0xFFC62828)
     }
 }
 

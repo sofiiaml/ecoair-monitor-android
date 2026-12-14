@@ -9,6 +9,9 @@ import com.google.gson.JsonSyntaxException
 import kotlinx.coroutines.launch
 import retrofit2.HttpException
 import java.io.IOException
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 class AirViewModel : ViewModel() {
     var pm25Input by mutableStateOf("18.5")
@@ -18,6 +21,9 @@ class AirViewModel : ViewModel() {
     var humidityInput by mutableStateOf("45.0")
 
     var uiState by mutableStateOf<AirUiState>(AirUiState.Idle)
+        private set
+
+    var sessionHistory by mutableStateOf<List<AirHistoryItem>>(emptyList())
         private set
 
     fun analyzeAir() {
@@ -46,6 +52,18 @@ class AirViewModel : ViewModel() {
                     AirMetricsRequest(pm25, pm10, co2, temp, hum)
                 )
                 uiState = AirUiState.Success(response)
+
+                val currentTime = SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(Date())
+                val newItem = AirHistoryItem(
+                    timestamp = currentTime,
+                    pm25 = pm25,
+                    pm10 = pm10,
+                    co2 = co2,
+                    aqiScore = response.aqiScore,
+                    riskLevel = response.riskLevel,
+                    isAnomaly = response.isAnomaly
+                )
+                sessionHistory = (listOf(newItem) + sessionHistory).take(10)
             } catch (e: HttpException) {
                 uiState = AirUiState.Error("Помилка сервера (HTTP ${e.code()}). Перевірте введені дані.")
             } catch (e: IOException) {
@@ -56,5 +74,9 @@ class AirViewModel : ViewModel() {
                 uiState = AirUiState.Error("Невідома помилка під час виконання запиту.")
             }
         }
+    }
+
+    fun clearHistory() {
+        sessionHistory = emptyList()
     }
 }
