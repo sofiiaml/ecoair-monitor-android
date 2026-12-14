@@ -1,11 +1,15 @@
 package com.example.ecoairmonitor
 
+import android.app.Application
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import androidx.lifecycle.ViewModel
+import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.ecoairmonitor.data.local.AnalysisRecord
+import com.example.ecoairmonitor.data.local.HistoryRepository
 import com.google.gson.JsonSyntaxException
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import retrofit2.HttpException
 import java.io.IOException
@@ -13,7 +17,9 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-class AirViewModel : ViewModel() {
+class AirViewModel(application: Application) : AndroidViewModel(application) {
+    private val repository = HistoryRepository(application)
+
     var pm25Input by mutableStateOf("18.5")
     var pm10Input by mutableStateOf("28.0")
     var co2Input by mutableStateOf("650")
@@ -22,9 +28,17 @@ class AirViewModel : ViewModel() {
 
     var uiState by mutableStateOf<AirUiState>(AirUiState.Idle)
         private set
+    var selectedEnvironment by mutableStateOf("indoor")
+    val historyRecords: StateFlow<List<AnalysisRecord>> = repository.records
 
-    var sessionHistory by mutableStateOf<List<AirHistoryItem>>(emptyList())
+    var selectedRecord by mutableStateOf<AnalysisRecord?>(null)
         private set
+
+    init {
+        viewModelScope.launch {
+            repository.refresh()
+        }
+    }
 
     fun analyzeAir() {
         val pm25 = pm25Input.replace(',', '.').toDoubleOrNull()
@@ -49,21 +63,41 @@ class AirViewModel : ViewModel() {
             uiState = AirUiState.Loading
             try {
                 val response = RetrofitClient.api.analyzeAir(
-                    AirMetricsRequest(pm25, pm10, co2, temp, hum)
+                    AirMetricsRequest(pm25, pm10, co2, temp, hum, selectedEnvironment)
                 )
+
+                // Валідація повноти відповіді перед збереженням у локальну БД
+                if (response.riskLevel.isBlank() || response.aqiScore !in 0..500) {
+                    uiState = AirUiState.Error("Отримано неповну відповідь від сервера.")
+                    return@launch
+                }
+
                 uiState = AirUiState.Success(response)
 
-                val currentTime = SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(Date())
-                val newItem = AirHistoryItem(
-                    timestamp = currentTime,
+                val createdAt = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.getDefault()).format(Date())
+                val envLabel = when (selectedEnvironment) {
+                    "office" -> "Офіс"
+                    "outdoor" -> "Вулиця"
+                    else -> "Оселя"
+                }
+                val record = AnalysisRecord(
+                    createdAt = createdAt,
+                    inputSummary = "[$envLabel] PM2.5: $pm25 | PM10: $pm10 | CO₂: ${co2.toInt()} ppm",
+                    resultSummary = "${response.riskLevel} (AQI: ${response.aqiScore})",
+                    status = "готово",
                     pm25 = pm25,
                     pm10 = pm10,
                     co2 = co2,
-                    aqiScore = response.aqiScore,
+                    temperature = temp,
+                    humidity = hum,
                     riskLevel = response.riskLevel,
-                    isAnomaly = response.isAnomaly
+                    aqiScore = response.aqiScore,
+                    isAnomaly = response.isAnomaly,
+                    confidence = response.confidence,
+                    recommendation = response.recommendation,
+                    processingTimeMs = response.processingTimeMs
                 )
-                sessionHistory = (listOf(newItem) + sessionHistory).take(10)
+                repository.saveCompletedAnalysis(record)
             } catch (e: HttpException) {
                 uiState = AirUiState.Error("Помилка сервера (HTTP ${e.code()}). Перевірте введені дані.")
             } catch (e: IOException) {
@@ -76,7 +110,27 @@ class AirViewModel : ViewModel() {
         }
     }
 
+    fun openRecordDetails(record: AnalysisRecord) {
+        selectedRecord = record
+    }
+
+    fun closeRecordDetails() {
+        selectedRecord = null
+    }
+
+    fun deleteRecord(id: Long) {
+        viewModelScope.launch {
+            repository.deleteById(id)
+            if (selectedRecord?.id == id) {
+                selectedRecord = null
+            }
+        }
+    }
+
     fun clearHistory() {
-        sessionHistory = emptyList()
+        viewModelScope.launch {
+            repository.clearAll()
+            selectedRecord = null
+        }
     }
 }

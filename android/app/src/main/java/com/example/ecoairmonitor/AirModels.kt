@@ -7,16 +7,30 @@ data class AirMetricsRequest(
     val pm10: Double,
     val co2: Double,
     val temperature: Double,
-    val humidity: Double
+    val humidity: Double,
+    @SerializedName("environment_type")
+    val environmentType: String = "indoor"
 )
 
 data class AirAnalysisResponse(
-    @SerializedName("risk_level") val riskLevel: String,
-    @SerializedName("aqi_score") val aqiScore: Int = 0,
-    @SerializedName("is_anomaly") val isAnomaly: Boolean,
+    @SerializedName("request_id")
+    val requestId: String = "",
+    @SerializedName("risk_level")
+    val riskLevel: String,
+    @SerializedName("aqi_score")
+    val aqiScore: Int = 0,
+    @SerializedName("is_anomaly")
+    val isAnomaly: Boolean,
     val confidence: Double,
+    @SerializedName("is_uncertain")
+    val isUncertain: Boolean = false,
+    @SerializedName("confidence_note")
+    val confidenceNote: String = "",
+    @SerializedName("environment_type")
+    val environmentType: String = "indoor",
     val recommendation: String,
-    @SerializedName("processing_time_ms") val processingTimeMs: Double
+    @SerializedName("processing_time_ms")
+    val processingTimeMs: Double
 )
 
 data class AirHistoryItem(
