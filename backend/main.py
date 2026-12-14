@@ -31,10 +31,40 @@ class AirMetricsRequest(BaseModel):
 
 class AirAnalysisResponse(BaseModel):
     risk_level: str
+    aqi_score: int
     is_anomaly: bool
     confidence: float
     recommendation: str
     processing_time_ms: float
+
+def calculate_aqi_score(pm25: float, pm10: float, co2: float) -> int:
+    """
+    Розраховує інтегральний індекс якості повітря AQI (0–500)
+    як максимальний субіндекс серед основних забруднювачів.
+    """
+    if pm25 <= 25.0:
+        aqi_pm25 = (pm25 / 25.0) * 50.0
+    elif pm25 <= 75.0:
+        aqi_pm25 = 50.0 + ((pm25 - 25.0) / 50.0) * 100.0
+    else:
+        aqi_pm25 = 150.0 + ((pm25 - 75.0) / 175.0) * 350.0
+
+    if pm10 <= 50.0:
+        aqi_pm10 = (pm10 / 50.0) * 50.0
+    elif pm10 <= 150.0:
+        aqi_pm10 = 50.0 + ((pm10 - 50.0) / 100.0) * 100.0
+    else:
+        aqi_pm10 = 150.0 + ((pm10 - 150.0) / 250.0) * 350.0
+
+    if co2 <= 800.0:
+        aqi_co2 = max(0.0, ((co2 - 400.0) / 400.0) * 50.0)
+    elif co2 <= 1500.0:
+        aqi_co2 = 50.0 + ((co2 - 800.0) / 700.0) * 100.0
+    else:
+        aqi_co2 = 150.0 + ((co2 - 1500.0) / 1500.0) * 350.0
+
+    raw_aqi = max(aqi_pm25, aqi_pm10, aqi_co2)
+    return int(min(500, max(0, round(raw_aqi))))
 
 def build_recommendation(risk_level: str, is_anomaly: bool, data: AirMetricsRequest) -> str:
     notes = []
@@ -87,11 +117,13 @@ def analyze_air(payload: AirMetricsRequest):
         anomaly_flag = int(ml_artifact["anomaly_detector"].predict(scaled)[0])
         is_anomaly = anomaly_flag == -1
 
+        aqi_score = calculate_aqi_score(payload.pm25, payload.pm10, payload.co2)
         recommendation = build_recommendation(risk_level, is_anomaly, payload)
         elapsed_ms = round((time.perf_counter() - start_time) * 1000, 2)
 
         return AirAnalysisResponse(
             risk_level=risk_level,
+            aqi_score=aqi_score,
             is_anomaly=is_anomaly,
             confidence=confidence,
             recommendation=recommendation,
